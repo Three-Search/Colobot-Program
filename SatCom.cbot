@@ -1,5 +1,5 @@
 /*
-22 November 2026
+30 November 2026
 
 ThreeSearch library program for Colobot Gold Edition. This library program is shared across all missions on the 9 planets, from Earth to Terranova.
 For flying shooter bots, this library program used "ThreeSearch Progressive Caching Pattern" which is a masterpiece of optimization in game AI for pathfinding:
@@ -373,7 +373,7 @@ public class SatCom
 	static bool plantFlag = false;
 	static float minAimAngle = -20;
 	static float maxAimAngle = 20;
-	static float maxAzimuth = 3; //2
+	static float maxAzimuth = 2; //3
 	
 	static float sqrt3 = 1.73205;
 	static float sqrt2 = 1.41421;
@@ -1308,6 +1308,17 @@ public void object::missionComplete()
 	PrintDebug();
 }
 
+public void object::Infor(string s)
+{
+	SatCom com();
+	
+	if (abstime() - com.lastShow > 10)
+	{
+		Message(s);
+		com.lastShow = abstime();
+	}
+}
+
 public void object::Message(string s)
 {
 	SatCom com();
@@ -1715,7 +1726,7 @@ public void object::crawl2p(point p)
 				checkEnemy();
 			}
 		}
-		crawl(p);
+		moveTo(p);
 	}
 }
 
@@ -1813,15 +1824,23 @@ public void object::avoidWater()
 	motor(0.8, 0.8);
 }
 
-public void object::crawl(point p)
+public bool object::isOnWater(float d)
 {
-	SatCom com();
-		
-	if (this.pitch > 68 || radar(com.ALL_SHOOTERS,0,60,2,10) != null) avoidStuck();
-	if (com.waterNodes > 0) avoidWater();
+	int center,ahead,left,right;
 	
-	motorPower(direction(p));
-	cacheGrid();
+	center = getNodeIndex(this.position);
+	if (getNodeZ(center) < 0) return true;
+	
+	ahead = getNodeIndex(aheadPoint(d));
+	if (getNodeZ(ahead) < 0) return true;
+	
+	left = getNodeIndex(leftPoint(d));
+	if (getNodeZ(left) < 0) return true;
+	
+	right = getNodeIndex(rightPoint(d));
+	if (getNodeZ(right) < 0) return true;
+	
+	return false;
 }
 
 public void object::jetPower(object target)
@@ -1860,34 +1879,15 @@ public void object::jetPower(object target)
 	}	
 }
 
-public bool object::isOnWater(float d)
-{
-	int center,ahead,left,right;
-	
-	center = getNodeIndex(this.position);
-	if (getNodeZ(center) < 0) return true;
-	
-	ahead = getNodeIndex(aheadPoint(d));
-	if (getNodeZ(ahead) < 0) return true;
-	
-	left = getNodeIndex(leftPoint(d));
-	if (getNodeZ(left) < 0) return true;
-	
-	right = getNodeIndex(rightPoint(d));
-	if (getNodeZ(right) < 0) return true;
-	
-	return false;
-}
-
 public int object::jetPower(point p)
 {
 	float dis = distance2d(this.position,p);
 	float desiredZ = p.z + dis * 0.2126; // tan12
 	float error = desiredZ - this.position.z;
 	
-	if (error > 2)
+	if (this.pitch > 15)
 	{
-		jet(0.5); // Climb
+		jet(1);
 	}
 	else if (error > 1)
 	{
@@ -1899,7 +1899,7 @@ public int object::jetPower(point p)
 	}
 	else
 	{
-		jet(0.05); // Maintain altitude
+		jet(0.01); // Maintain altitude
 	}
 	
 	return 0;
@@ -2004,8 +2004,8 @@ public bool object::isStuck()
 			return true;
 		}
 		
-		o = radar(Any,0,120,0,5);
-		if (o != null && abs(this.position.z - o.position.z) < 1 && o.category != 50 && o.category != 51 && o.category != 52)
+		o = radar(Any,0,120,0,6);
+		if (o != null && abs(this.position.z - o.position.z) < 3 && o.category != 50 && o.category != 51 && o.category != 52)
 		{
 			return true;
 		}
@@ -2022,39 +2022,109 @@ public void object::fly2Wasp(object target)
 	avoidObstacle();
 }
 
-public void object::fly(point p)
+public void object::moveTo(point p)
 {
+	SatCom com();
+	
 	float dir = direction(p);
 	
-	// Detect another friendly shooter ahead
-	int wingmen[];
-	wingmen[0] = WingedShooter;
-	wingmen[1] = WingedOrgaShooter;
+	// Detect another friendly bot ahead
 	
 	object buddy;
-	buddy = radar(wingmen, 0, 45, 0, 12);
+	buddy = radar(com.ALL_BOTS, 0, 90, 3, 15);
 	
-	if (buddy != null)
+	if (buddy != null && abs(buddy.position.z - this.position.z) < 3)
 	{
-		// Give the two approaching shooters opposite
-		// steering offsets to break the collision course.
-		if (this.position.x > buddy.position.x || (this.position.x == buddy.position.x && this.position.y > buddy.position.y))
+		float rx, ry, vx, vy;
+		float vv, t;
+		float cx, cy, closest;
+		float buddyDir;
+		bool collision = false;
+		
+		// Relative position
+		rx = buddy.position.x - this.position.x;
+		ry = buddy.position.y - this.position.y;
+		
+		// Relative velocity
+		vx = buddy.velocity.x - this.velocity.x;
+		vy = buddy.velocity.y - this.velocity.y;
+		
+		// Already too close: avoid immediately
+		if (distance2d(this.position, buddy.position) < 4.5)
 		{
-			dir += 30;
+			collision = true;
 		}
 		else
 		{
-			dir -= 30;
+			// Relative speed squared
+			vv = vx*vx + vy*vy;
+			
+			if (vv > 0.01)
+			{
+				// Time until closest approach
+				t = -(rx*vx + ry*vy) / vv;
+				
+				// Predict within the next 3 seconds
+				if (t > 0 && t < 3)
+				{
+					cx = rx + vx*t;
+					cy = ry + vy*t;
+					
+					closest = sqrt(cx*cx + cy*cy);
+					
+					if (closest < 4.5)
+					{
+						collision = true;
+					}
+				}
+			}
 		}
 		
-		if (dir > 180) dir -= 360;
-		if (dir < -180) dir += 360;
+		if (collision)
+		{
+			Infor("Avoid collision with a bot ahead");
+			
+			// Determine which side the buddy is on
+			buddyDir = direction(buddy.position);
+			
+			if (buddyDir > 5)
+			{
+				// Buddy is on the left: steer right
+				dir -= 35;
+			}
+			else if (buddyDir < -5)
+			{
+				// Buddy is on the right: steer left
+				dir += 35;
+			}
+			else
+			{
+				// Almost head-on: both bots turn right
+				dir -= 35;
+			}
+			
+			dir = normalizeAngle(dir);
+		}
 	}
 	
 	jetPower(p);
 	motorPower(dir);
 	cacheGrid();
+	if (this.category == LeggedShooter || this.category == LeggedOrgaShooter)
+	{
+		if (this.pitch > 65 && p.z > this.position.z + 2) return; // if legged bot is trying to climb uphill, dont avoid obstacle
+	}
 	avoidObstacle();	
+}
+
+public void object::fly(point p)
+{
+	moveTo(p);
+}
+
+public void object::crawl(point p)
+{
+	moveTo(p);
 }
 
 public void object::fly2p(point p)
@@ -2098,7 +2168,7 @@ public void object::fly2p(point p)
 	com.returnMessage = "Flying to target point...";
 	while (dis2d > 5.5 && this.temperature < 0.95)
 	{
-		fly(p);
+		moveTo(p);
 		dis2d = distance2d(this.position,p);
 	}
 	com.returnMessage = "Landing on target point...";
@@ -2159,7 +2229,7 @@ public void object::fly(object o)
 			gotoSafeLZ();
 		}
 		
-		fly(p);
+		moveTo(p);
 		if (this.altitude < 2)
 		{
 			break;
@@ -2244,9 +2314,11 @@ public void object::flySideways(float dir)
 {
 	errmode(0);
 	turn(-1*dir);
-	move(-12);
+	motor(-1,-1);
+	wait(1);
 	turn(dir);
-	move(4);
+	motor(1,1);
+	wait(1);
 }
 
 public void object::avoidStuck()
@@ -2302,7 +2374,6 @@ public void object::avoidStuck()
 	
 	if (this.category == WingedShooter || this.category == WingedOrgaShooter)
 	{
-		jet(1);
 		if (this.temperature > com.temperatureThreshold) return;
 	}
 	avoidStuck(60*sign);
@@ -2312,21 +2383,33 @@ public void object::avoidStuck(float dir)
 {
 	int sec = 1;
 	
-	if (this.pitch < 5) sec = 2;
+	if (this.pitch > 65)
+	{
+		Message("Stuck at climbing, go sideway");
+		turn(dir*2);
+		motor(1,1);
+		Wait(sec*2);
+		return;
+	}
+	
+	if (this.pitch < -20 && radar(Any,0,120,0,6) != null)
+	{
+		jet(1);
+		sec = 2;
+	}
+	else
+	{
+		jet(0.05);
+	}
 	
 	motor(-1,-1);
 	Wait(sec);
 	
-	motor(-1,-1);
-	Wait(sec);
-	
+	jet(0.05);
 	turn(dir);
 	
 	motor(1,1);
-	Wait(1);
-	
-	motor(1,1);
-	Wait(1);	
+	Wait(sec);	
 }
 
 public void object::Wait(int sec)
@@ -2367,6 +2450,7 @@ public void object::go(point p)
 
 public void object::go(object o)
 {
+	errmode(0);
 	SatCom com();
 	com.returnCode = 0;
 	
@@ -2801,6 +2885,19 @@ public void object::moveObjToPlace(int c,point p)
 	com.returnCode = 0;
 }
 
+public float object::normalizeAngle(float a)
+{
+	float angle = a;
+    while (angle > 180) angle -= 360;
+    while (angle < -180) angle += 360;
+    return angle;
+}
+
+public float object::normalizeAngle(point p)
+{
+	return normalizeAngle(direction(p));
+}
+
 public void object::repair()
 {
 	SatCom com();
@@ -2815,6 +2912,9 @@ public void object::repair()
 		com.returnCode = 1;
 		return;
 	}
+	
+	// emergency climb up to withdraw from fighting pot
+	jet(1);
 	
 	p = this.position;
 	com.repairQueue.enqueue(this);
@@ -2837,6 +2937,8 @@ public void object::repair()
 	
 	while (true)
 	{
+		checkEnemy();
+		
 		peekBot = com.repairQueue.peek(this);
 		if (peekBot == this)
 		{
@@ -2851,8 +2953,8 @@ public void object::repair()
 		{
 			if (category == WingedShooter || category == WingedOrgaShooter)
 			{
-				gotoSafeLZ();
-			} 
+				checkEnemy();
+			}
 		}
 		cacheGrid();
 		wait(0.1);
@@ -2875,7 +2977,7 @@ public void object::repair()
 	}
 	else
 	{
-		p = space(this.position);
+		p = space(this.position,8,50,4);
 		if (isNull(p)) move(-5); else go(p);
 	}
 	com.repairQueue.dequeue(this);
@@ -2930,6 +3032,8 @@ public void object::chargeCell()
 	
 	while (true)
 	{
+		checkEnemy();
+		
 		peekBot = com.chargeQueue.peek(this);
 		if (peekBot == this)
 		{
@@ -2944,8 +3048,8 @@ public void object::chargeCell()
 		{
 			if (category == WingedShooter || category == WingedOrgaShooter)
 			{
-				gotoSafeLZ();
-			} 
+				checkEnemy();
+			}
 		}
 		cacheGrid();
 		wait(0.1);
@@ -3021,17 +3125,7 @@ public void object::chargeCell()
 			}
 			
 			// Calculate the angle difference
-			angle_difference = (180 + powerStation.orientation) - this.orientation;
-			
-			// Normalize the angle difference
-			if (angle_difference > 180)
-			{
-				angle_difference -= 360;
-			}
-			else if (angle_difference < -180)
-			{
-				angle_difference += 360;
-			}
+			angle_difference = normalizeAngle((180 + powerStation.orientation) - this.orientation);
 			
 			// Turn the bot by the normalized angle difference
 			turn(angle_difference);
@@ -3053,7 +3147,7 @@ public void object::chargeCell()
 	}
 	else
 	{
-		p = space(this.position);
+		p = space(this.position,8,50,4);
 		if (isNull(p)) move(-5); else go(p);
 	}
 	com.chargeQueue.dequeue(this);
@@ -4101,7 +4195,8 @@ public point object::rightPoint(float d)
 	return right;
 }
 
-// Function to find the left point P3 given P1 and P2
+// Function to find the left point P3 at left side of P2 and line P1 to P2 with P1 is bot, P2 is aheadPoint
+// if P1 is aheadPoint, P2 is bot, this function will return right point (opposite)
 public point object::leftPoint(point p1, point p2, float dis)
 {
 	// Calculate the vector components from P1 to P2
@@ -4220,86 +4315,6 @@ public point object::sensor(float d, point target)
 	return hit;
 }
 
-public void object::moveAndDestroy(object target)
-{
-	SatCom com();
-	
-	float dis2d, side;
-	int i;
-	point p,hit,left,right;
-	bool los = false;
-	
-	if (target == null) return;
-	if (target.category == AlienWasp)
-	{
-		fly2Wasp(target);
-	}
-	else
-	{
-		fly(target.position);
-	}
-	
-	dis2d = distance2d(this.position,target.position);
-	
-	if (target.category == AlienWasp)
-	{
-		if (dis2d > com.attackRange) return;
-		motor(0,0);
-		aimAndFire(target);
-		return;
-	}
-	
-	if (dis2d > com.safeAnt)
-	{
-		if (target.category == AlienWasp) return;
-		hit = sensor(1.5,target.position);
-		if (hit.z > 0)
-		{
-			motor(-0.1,-0.1);
-			escapeMountain(this.position,target.position);
-		}
-	}
-	else if (dis2d <= com.attackRange) // if within range
-	{
-		if (!checkLOS(target))
-		{
-			left = leftPoint(20);
-			right = rightPoint(20);
-			left.z = this.position.z + 2;
-			right.z = this.position.z + 2;
-			if (checkLOS(left,target.position) && distance2Ant(left) > com.safeAnt)
-			{
-				Message("Line of sight blocked, fly to left side");
-				flySideways(75);
-			}
-			else if (checkLOS(right,target.position) && distance2Ant(right) > com.safeAnt)
-			{
-				Message("Line of sight blocked, fly to right side");
-				flySideways(-75);
-			}
-			else
-			{
-				// Could not find new position with LOS, fly to side with lower topo and return to try again.
-				if (topo(left) < topo(right))
-				{
-					if (distance2Ant(left) < com.safeAnt) return;
-					Message("Line of sight blocked, fly to left side");
-					flySideways(75);
-				}
-				else
-				{
-					if (distance2Ant(right) < com.safeAnt) return;
-					Message("Line of sight blocked, fly to right side");
-					flySideways(-75);
-				}
-				return;
-			}
-		}
-		motor(0,0);
-		aimAndFire(target);
-	}
-}
-
 public void object::PhazerAim(object target)
 {
 	SatCom com();
@@ -4378,9 +4393,7 @@ public void object::PhazerAim(object target)
 		time = abstime();
 		
 		// Calculate differences
-		deltaBearing = bearing - oldBearing;
-		if (deltaBearing < -180) deltaBearing += 360;
-		else if (deltaBearing > 180) deltaBearing -= 360;
+		deltaBearing = normalizeAngle(bearing - oldBearing);
 		deltaRange = range - oldRange;
 		deltaHeight = height - oldHeight;
 		deltaTime = time - oldTime;
@@ -4394,9 +4407,7 @@ public void object::PhazerAim(object target)
 		
 		// Extrapolate target motion to interception point
 		t = it / deltaTime; // time factor
-		azimuth = bearing + t * deltaBearing - orientation; // intercept azimuth
-		if (azimuth < -180) azimuth += 360; // azimuth correction (pole passage)
-		else if (azimuth > 180) azimuth -= 360;
+		azimuth = normalizeAngle(bearing + t * deltaBearing - orientation); // intercept azimuth
 		
 		zt = height + t * deltaHeight - cos(pitch) * cos(roll) * weaponHeight; // intercept height
 		rt = range + t * deltaRange - weaponOffset * cos(azimuth) * cos(pitch); // intercept range
@@ -4488,6 +4499,9 @@ public void object::aimAndFire(object target)
 		return;
 	}
 	
+	// stabilize
+	motor(0,0);
+	
 	//float scanRange = (target.category == AlienWasp ? com.safeQueen : com.safeAnt); // scan for targets within this radius, 80m for Wasps
 	float scanRange = com.safeAnt; // scan for targets within this radius
 	
@@ -4560,7 +4574,9 @@ public void object::aimAndFire(object target)
 		}
 		
 		// Adjust altitude
-		jetPower(target);
+		if (this.position.z - target.position.z > distance2d(this.position, target.position) * 0.2126) jet(-0.3);
+		else if (this.position.z - target.position.z < -1*distance2d(this.position, target.position) * 0.2126) jet(0.3);
+		else jet(0);
 		
 		// Collect data
 		bearing = this.orientation + direction(target.position);
@@ -4569,9 +4585,7 @@ public void object::aimAndFire(object target)
 		time = abstime();
 		
 		// Calculate differences
-		deltaBearing = bearing - oldBearing;
-		if (deltaBearing < -180) deltaBearing += 360;
-		else if (deltaBearing > 180) deltaBearing -= 360;
+		deltaBearing = normalizeAngle(bearing - oldBearing);
 		deltaRange = range - oldRange;
 		deltaHeight = height - oldHeight;
 		deltaTime = time - oldTime;
@@ -4585,9 +4599,7 @@ public void object::aimAndFire(object target)
 		
 		// Extrapolate target motion to interception point
 		t = it / deltaTime; // time factor
-		azimuth = bearing + t * deltaBearing - orientation; // intercept azimuth
-		if (azimuth < -180) azimuth += 360; // azimuth correction (pole passage)
-		else if (azimuth > 180) azimuth -= 360;
+		azimuth = normalizeAngle(bearing + t * deltaBearing - orientation); // intercept azimuth
 		
 		zt = height + t * deltaHeight - (cos(pitch) * cos(roll) * weaponHeight + sin(pitch) * weaponOffset); // weaponHeight + cross-term
 		rt = range + t * deltaRange - (weaponOffset * cos(azimuth) * cos(pitch) - sin(pitch) * weaponHeight); // weaponOffset + cross-term
@@ -4595,11 +4607,6 @@ public void object::aimAndFire(object target)
 		
 		// Calculate weapon elevation
 		elevation = atan2(zt, rt);
-		corr = atan2(target.position.z - this.position.z - (cos(pitch) * cos(roll) * weaponHeight + sin(pitch) * weaponOffset), distance2d(this.position, target.position) - (weaponOffset * cos(azimuth) * cos(pitch) - sin(pitch) * weaponHeight));
-		if (abs(elevation - corr) > 3)
-		{
-			elevation = corr;
-		}
 		
 		cosAngle = cos(elevation);
 		if (abs(cosAngle) < 0.001) cosAngle = 0.001;
@@ -4663,10 +4670,13 @@ public void object::aimAndFire(object target)
 			continue;
 		}
 		
+		// check gun angle
+		elevation = atan2(target.position.z - this.position.z - (cos(pitch) * cos(roll) * weaponHeight + sin(pitch) * weaponOffset), distance2d(this.position, target.position) - (weaponOffset * cos(azimuth) * cos(pitch) - sin(pitch) * weaponHeight));
+		
 		// Fired with advanced aim if target is within weapon envelope
 		if
 		(
-		(abs(a) <= maxAngle && abs(azimuth) <= com.maxAzimuth)
+		(abs(a) <= maxAngle && abs(a-elevation) <= 3 && abs(azimuth) <= com.maxAzimuth)
 		|| (this.category != WingedShooter && this.category != WingedOrgaShooter && range <= 20 && height < 0 && this.pitch < 0)
 		|| (this.category != WingedShooter && this.category != WingedOrgaShooter && range <= 20 && height >= 0 && this.pitch >= 0)
 		|| ((this.category == WingedShooter || this.category == WingedOrgaShooter) && range <= 20 && abs(height) <= 7)
@@ -4694,7 +4704,7 @@ public void object::aimAndFire(object target)
 					Message("Aim angle is not within weapon envelope, crawl towards target");
 					while (abs(this.pitch - a) > com.maxAimAngle)
 					{
-						crawl(target.position);
+						moveTo(target.position);
 						wait(0.05);
 						fireAt(target.position);
 						if (this.shieldLevel < com.shieldThreshold && found(RepairCenter)) break;
@@ -4803,9 +4813,7 @@ public bool object::checkLOS(point bot_position, point ant_position)
 				float dBA = distance2d(bot_position, ant_position);
 				
 				// Which side of the ruin is the bot on?
-				float sideDiff = this.orientation + direction(r.position) + 180 - r.orientation;
-				if (sideDiff >  180) sideDiff -= 360;
-				else if (sideDiff < -180) sideDiff += 360;
+				float sideDiff = normalizeAngle(this.orientation + direction(r.position) + 180 - r.orientation);
 				bool botInFront = (abs(sideDiff) <= 60);
 				
 				if (dAR < 3.1) // target is inside ruin factory
@@ -5072,16 +5080,7 @@ public void object::checkEnemy()
 	object enemy = radar(com.ants,0,360,0,com.attackRange);
 	if (enemy == null) return;
 	
-	float dir = direction(enemy.position);
-	// Normalize the angle
-	if (dir > 180)
-	{		
-		dir -= 360;
-	}
-	else if (dir < -180)
-	{
-		dir += 360;
-	}
+	float dir = normalizeAngle(enemy.position);
 	
 	if (enemy.category == AlienWasp)
 	{
@@ -5090,7 +5089,11 @@ public void object::checkEnemy()
 	}
 	else
 	{
-		if (checkLOS(enemy)) fireAt(enemy.position);
+		if (checkLOS(enemy))
+		{
+			turn(dir);
+			fireAt(enemy.position);
+		}
 	}
 }
 
@@ -5160,11 +5163,10 @@ public void object::landAndRest(point p)
 	float dis;
 	float dif;
 	float ang;
-	object enemy;
+	object enemy,enemies[];
 	
 	plantFlag(p,52);
 	
-	checkEnemy();
 	jet(1);
 	turn(direction(p));
 	dis2d = distance2d(this.position,p);
@@ -5179,16 +5181,10 @@ public void object::landAndRest(point p)
 		dir = direction(p);
 		motor(1-dir/22.5,1+dir/22.5);
 		
-		//enemy = search(com.ants,p,0,com.attackRange);
-		//if (enemy != null) checkEnemy();
-		
 		avoidObstacle();
 		
 		dis2d = distance2d(this.position,p);
 	}
-	
-	//checkEnemy();
-	motor(0,0);
 	
 	while (this.temperature > 0)
 	{
@@ -5198,7 +5194,12 @@ public void object::landAndRest(point p)
 		}
 		restOnSlope();
 		checkEnemy();
-		cacheGrid();
+	}
+	enemies = radarall(com.ants,0,360,0,com.attackRange);
+	if (sizeof(enemies) > 1)
+	{
+		jet(1);
+		//repair();
 	}
 }
 
@@ -5238,6 +5239,12 @@ public point object::getRestPoint(object center, float radius)
 	return bestPoint;
 }
 
+public bool object::isDanger()
+{
+	SatCom com();
+	return (this.temperature > com.temperatureThreshold || this.shieldLevel < com.shieldThreshold);
+}
+
 public void object::checkSelfStatus()
 {
 	checkSelfStatus(this);
@@ -5247,6 +5254,16 @@ public void object::checkSelfStatus(object o)
 {
 	SatCom com();
 	
+	if (this.shieldLevel < com.shieldThreshold)
+	{
+		aim(0,0);
+		repair();
+		if (this.energyCell.energyLevel < com.energyThreshold)
+		{
+			chargeCell();
+		}
+	}
+
 	if (com.cachedNodes > 500 && com.temperatureThreshold > 0.6 && com.waterNodes*100/com.cachedNodes > 50)
 	{
 		Message("Lake and island environment detected, adjust temperature threshold");
@@ -5261,6 +5278,7 @@ public void object::checkSelfStatus(object o)
 	
 	if (this.energyCell.energyLevel < com.energyThreshold)
 	{
+		jet(1);
 		aim(0,0);
 		chargeCell();
 		if (this.shieldLevel < com.shieldThreshold)
@@ -5268,17 +5286,7 @@ public void object::checkSelfStatus(object o)
 			repair();
 		}
 	}
-	
-	if (this.shieldLevel < com.shieldThreshold)
-	{
-		aim(0,0);
-		repair();
-		if (this.energyCell.energyLevel < com.energyThreshold)
-		{
-			chargeCell();
-		}
-	}
-	
+		
 	restOnSlope();
 	checkEnemy();
 }
@@ -5288,6 +5296,19 @@ public void object::checkSelfStatus(object center, float radius)
 	SatCom com();
 	
 	point restPoint;
+	
+	if (this.shieldLevel < com.shieldThreshold)
+	{
+		aim(0,0);
+		if (com.repairQueue.isEmpty())
+		{
+			repair();
+			if (this.energyCell.energyLevel < com.energyThreshold)
+			{
+				chargeCell();
+			}
+		}
+	}
 	
 	if (this.temperature > com.temperatureThreshold)
 	{
@@ -5318,20 +5339,7 @@ public void object::checkSelfStatus(object center, float radius)
 		{
 			repair();
 		}
-	}
-	
-	if (this.shieldLevel < com.shieldThreshold)
-	{
-		aim(0,0);
-		if (com.repairQueue.isEmpty())
-		{
-			repair();
-			if (this.energyCell.energyLevel < com.energyThreshold)
-			{
-				chargeCell();
-			}
-		}
-	}
+	}	
 }
 
 public void object::serviceTowers()
@@ -5373,11 +5381,11 @@ public void object::serviceTowers()
 			if (this.load != null && this.load.energyLevel < 1) chargeCell();
 			
 			o = towers[i];
-			if (o.energyCell == null)
+			if (o != null && o.energyCell == null)
 			{
 				moveObjToPlace(PowerCell,o.position);
 			}
-			else if (o.energyCell != null && o.energyCell.energyLevel < com.energyThreshold)
+			else if (o != null && o.energyCell != null && o.energyCell.energyLevel < com.energyThreshold)
 			{
 				go(o);
 				while (distance2Ants(o.position) < com.safeQueen)
@@ -5403,7 +5411,7 @@ public void object::serviceTowers()
 			if (this.load != null && this.load.energyLevel < 1) chargeCell();
 			
 			o = shooters[i];
-			if (o.energyCell != null && o.energyCell.energyLevel == 0)
+			if (o != null && o.energyCell != null && o.energyCell.energyLevel == 0)
 			{
 				go(o);
 				switchCell(WingedOrgaShooter);
@@ -5423,7 +5431,7 @@ public void object::serviceTowers()
 			if (this.load != null && this.load.energyLevel < 1) chargeCell();
 			
 			o = shooters[i];
-			if (o.energyCell != null && o.energyCell.energyLevel == 0)
+			if (o != null && o.energyCell != null && o.energyCell.energyLevel == 0)
 			{
 				go(o);
 				switchCell(WingedShooter);
@@ -5435,6 +5443,54 @@ public void object::serviceTowers()
 		}
 		if (lowEnergy) continue;		
 	}
+}
+
+public bool object::recoverLOS(object target)
+{
+	SatCom com();
+	
+	float aheads[] = {3,6,9};
+	float offsets[] = {10,20,30};
+	float z,t;
+	point ahead,left,right,best;
+	bool foundPosition = false;
+	z = this.position.z;
+	for (int i = 0; i < 3; i++)
+	{
+		ahead = aheadPoint(aheads[i]);
+		left = leftPoint(this.position,ahead,offsets[i]);
+		left.z = max(z,left.z);
+		right = rightPoint(this.position,ahead,offsets[i]);
+		right.z = max(z,right.z);
+		if (target != null && checkLOS(left,target.position))
+		{
+			best = left;
+			foundPosition = true;
+			break;
+		}
+		if (target != null && checkLOS(right,target.position))
+		{
+			best = right;
+			foundPosition = true;
+			break;
+		}
+	}
+	
+	if (foundPosition)
+	{
+		if (this.shieldLevel < com.shieldThreshold) return false;
+		Infor("Clear firing position found, recovering to that position");
+		t = abstime();
+		while (target != null && distance2d(this.position,best) > 2 && abstime() - t < 3)
+		{
+			motorPower(direction(best));
+			checkEnemy();
+			if (this.shieldLevel < com.shieldThreshold) return false;
+		}
+		if (target != null && checkLOS(target.position)) return true;
+	}
+	
+	return false;
 }
 
 public void object::attack()
@@ -5458,37 +5514,25 @@ public void object::attack()
 
 public void object::airAttack()
 {
-	airAttack(this,1200);
-}
-
-public void object::airGuard(object o,float radius)
-{
-	airAttack(o,radius);
-}
-
-public void object::airAttack(object o,float radius)
-{
 	errmode(0);
+	
 	SatCom com();
+	float dis2d;
+	point last;
+	object target;
+	int i;
+	float t;
+	float noTargetTime = 120; // seconds to wait after no target to consider mission complete
 	
 	while (com.cachedNodes < 0)
 	{
 		wait(0.2);
 	}
 	
-	object target,enemy,root;
-	float dir,dis2d,dis2Base,dis2Enemy,detectRange;
-	point center,p,hit,last,start,left,right;
-	
-	bool defensive = false;
-	
-	if (o != null && o != this)
-	{
-		defensive = true;
-		start = o.position;
-	}
-	detectRange = radius;
-	
+	i = 0;
+	last = this.position;
+	aim(0,0);
+	t = abstime();
 	while (true)
 	{
 		checkSelfStatus();
@@ -5498,112 +5542,55 @@ public void object::airAttack(object o,float radius)
 		// check if this level has wasp
 		if (!com.detectedWasp && radar(AlienWasp) != null) com.detectedWasp = true;
 		
-		if (defensive)
-		{
-			if (o != null) center = o.position;
-			else center = start;
-		}
-		else
-		{
-			center = this.position;
-		}
-		
-		target = search(com.enemies,center,0,detectRange);
-		
-		// if no enemy, check if worm is hiden under ground
+		target = radar(com.ants);
 		if (target == null && com.detectedWorm)
 		{
 			target = Radar(AlienWorm);
 		}
-		
-		// if no enemy and no Alien Egg remains, mission is completed
-		if (target == null && radar(com.enemies) == null) break;
-		
-		// if no enemy detected within detectRange, check distance to center and fly back if needed
-		if (target == null || topo(target.position) < 0.5)
+		if (target == null)
 		{
-			if (abstime() - com.lastShow > 10)
-			{
-				if (target == null) Message("Target is out of range, wait for it to come closer");
-				else Message("Target is underwater, wait for it to come on land");
-				com.lastShow = abstime();
-			}
-			
-			if (defensive)
-			{
-				if (distance2d(this.position,center) > radius/2 && this.altitude > 2)
-				{
-					fly(mid(this.position,center,radius/4));
-				}
-				else
-				{
-					checkEnemy();
-				}
-			}
-			continue;
+			Infor("No enemy found");
+			if (abstime() - t > noTargetTime) break;
+			else continue;
+		}
+		else
+		{
+			t = abstime();
+			if (target.position.z < 0.1) continue;
 		}
 		
+		i++;
 		if (target.category == AlienWasp) fly2Wasp(target);
-		else fly(target.position);
+		else moveTo(target.position);
 		
 		dis2d = distance2d(this.position,target.position);
-	
-		if (target.category == AlienWasp)
-		{
-			if (dis2d > com.attackRange) continue;
-			motor(0,0);
-			aimAndFire(target);
-			continue;
-		}
-		
 		if (dis2d > com.safeAnt)
 		{
 			if (target.category == AlienWasp) continue;
-			hit = sensor(1.5,target.position);
-			if (hit.z > 0)
+			last = sensor(1.5,target.position);
+			if (last.z > 0)
 			{
 				motor(-0.1,-0.1);
 				escapeMountain(this.position,target.position);
 			}
+			i = 0;
+			last = this.position;
 		}
-		else if (dis2d <= com.attackRange) // if within range
+		else if (dis2d <= com.attackRange + 2)
 		{
+			i = 0;
+			last = this.position;
 			if (!checkLOS(target))
 			{
-				left = leftPoint(20);
-				right = rightPoint(20);
-				left.z = this.position.z + 2;
-				right.z = this.position.z + 2;
-				if (checkLOS(left,target.position) && distance2Ant(left) > com.safeAnt)
-				{
-					Message("Line of sight blocked, fly to left side");
-					flySideways(75);
-				}
-				else if (checkLOS(right,target.position) && distance2Ant(right) > com.safeAnt)
-				{
-					Message("Line of sight blocked, fly to right side");
-					flySideways(-75);
-				}
-				else
-				{
-					// Could not find new position with LOS, fly to side with lower topo and return to try again.
-					if (topo(left) < topo(right))
-					{
-						if (distance2Ant(left) < com.safeAnt) continue;
-						Message("Line of sight blocked, fly to left side");
-						flySideways(75);
-					}
-					else
-					{
-						if (distance2Ant(right) < com.safeAnt) continue;
-						Message("Line of sight blocked, fly to right side");
-						flySideways(-75);
-					}
-					continue;
-				}
+				if (!recoverLOS(target)) continue;
+				if (target != null) turn(direction(target.position));
 			}
-			motor(0,0);
 			aimAndFire(target);
+		}
+		else
+		{
+			i = 0;
+			last = this.position;
 		}
 	}
 	
@@ -5614,132 +5601,133 @@ public void object::airAttack(object o,float radius)
 public void object::landAttack()
 {
 	errmode(0);
-	SatCom com();
 	
-	float dir,targetOri;
-	float dis;
-	float dif;
-	float cPitch,angle = 0;
-	point p,last,left,right,front,back;
-	object o,target,enemies[];
+	SatCom com();
+	float dis2d;
+	point last;
+	object target;
 	int i;
+	float t;
+	float noTargetTime = 120; // seconds to wait after no target to consider mission complete
+	
+	while (com.cachedNodes < 0)
+	{
+		wait(0.2);
+	}
 	
 	i = 0;
 	last = this.position;
 	aim(0,0);
+	t = abstime();
 	while (true)
 	{
-		if (this.category != PhazerShooter) checkSelfStatus();
+		checkSelfStatus();
+		
+		// check if this level has worm
+		if (!com.detectedWorm && radar(AlienWorm) != null) com.detectedWorm = true;
+		// check if this level has wasp
+		if (!com.detectedWasp && radar(AlienWasp) != null) com.detectedWasp = true;
 		
 		target = radar(com.ants);
-		if (target == null) break;
-		
-		o = radar(Any,0,90,1.5,6);
-		if (o == null)
+		if (target == null && com.detectedWorm)
 		{
-			o = radar(Any,0,60,1.5,3);
+			target = Radar(AlienWorm);
 		}
-		if (o != null && o.category != 50 && o.category != 51 && o.category != 52 && o.category != target.category && distance2d(this.position,target.position) > com.safeAnt)
+		if (target == null)
 		{
-			avoidStuck();
+			Infor("No enemy found");
+			if (abstime() - t > noTargetTime) break;
+			else continue;
+		}
+		else
+		{
+			t = abstime();
+			if (target.position.z < 0.1) continue;
 		}
 		
 		i++;
-		crawl(target.position);
-		// check if stuck
-		if (distance(this.position,last) <= 0.05)
+		moveTo(target.position);
+		
+		dis2d = distance2d(this.position,target.position);
+		if ((this.category != PhazerShooter && dis2d > com.safeAnt) || (this.category == PhazerShooter && dis2d > com.safeQueen))
 		{
-			if (i > 10 || this.pitch > 65)
+			if (this.category == PhazerShooter || target.category == AlienWasp) continue;
+			// check if stuck
+			if (distance(this.position,last) <= 0.05)
 			{
-				if (distance(this.position,target.position) > com.safeAnt || target.position.z - this.position.z > 10)
+				if (i > 10 || this.pitch > 65)
 				{
-					Message("Being stuck at current position, searching for path...");
-					escapeMountain(this.position,target.position);
-					i = 0;
-					last = this.position;
-					continue;
-				}
-				else
-				{
-					Message("Being stuck at current position, try other way");
-					avoidStuck();
-					i = 0;
-					last = this.position;
+					if (target.position.z - this.position.z > 10)
+					{
+						Message("Being stuck at current position, searching for path...");
+						escapeMountain(this.position,target.position);
+						i = 0;
+						last = this.position;
+						continue;
+					}
+					else
+					{
+						Message("Being stuck at current position, try other way");
+						avoidStuck();
+						i = 0;
+						last = this.position;
+					}
 				}
 			}
+			else
+			{
+				i = 0;
+				last = this.position;
+			}
+		}
+		else if ((this.category != PhazerShooter && dis2d <= com.attackRange + 2) || (this.category == PhazerShooter && dis2d <= com.phazerAttackRange + 2))
+		{
+			i = 0;
+			last = this.position;
+			if (!checkLOS(target))
+			{
+				if (!recoverLOS(target))
+				{
+					if (target != null && this.position.z > target.position.z + 2)
+					{
+						if (this.shieldLevel < com.shieldThreshold/2 && found(RepairCenter)) continue;
+						Infor("Target is below bot, crawl towards target");
+						motorPower(direction(target.position));
+						while (target != null && !target.dead)
+						{
+							if (this.shieldLevel < com.shieldThreshold/2 && found(RepairCenter)) break;
+							motorPower(direction(target.position));
+							checkEnemy();
+						}
+						continue;
+					}
+					else
+					{
+						continue;
+					}
+				}
+				if (target != null) turn(direction(target.position));
+			}
+			aimAndFire(target);
 		}
 		else
 		{
 			i = 0;
 			last = this.position;
 		}
-		
-		dis = distance2d(this.position,target.position);
-		if (dis <= com.attackRange || (this.category == PhazerShooter && dis <= com.phazerAttackRange))
-		{
-			if (!checkLOS(target.position))
-			{
-				float weaponHeight = (this.category == LeggedOrgaShooter || this.category == WingedOrgaShooter ? 2.0 : 1.5); // height of weapon above platform
-				point left = leftPoint(com.attackRange);
-				left.z = topo(left) + weaponHeight;
-				point right = rightPoint(com.attackRange);
-				right.z = topo(right) + weaponHeight;
-				float dir = 60;
-				
-				if (checkLOS(left,target.position))
-				{
-					dir = 1*dir;
-				}
-				else if (checkLOS(right,target.position))
-				{
-					dir = -1*dir;
-				}
-				else
-				{
-					if (left.z < right.z)
-					{
-						dir = 1*dir;
-					}
-					else
-					{
-						dir = -1*dir;
-					}
-				}
-				if (dir > 0)
-				{
-					Message("Line of sight blocked, crawl to left side");
-				}
-				else
-				{
-					Message("Line of sight blocked, crawl to right side");
-				}
-				avoidStuck(dir);
-				if (this.position.z > target.position.z + 2)
-				{
-					Message("Target is below bot, crawl towards target");
-					dis = distance2d(this.position,target.position);
-					//while (dis > com.attackRange || !checkLOS(target.position) )
-					while (!checkLOS(target.position) || abs(this.pitch - atan2(target.position.z - this.position.z,dis)) > com.maxAimAngle)
-					{
-						crawl(target.position);
-						Wait(1); // in Wait has fireAt target
-						if (target == null || target.dead) break;
-						dis = distance2d(this.position,target.position);
-					}
-					if (target == null || target.dead) continue;
-				}
-			}
-			motor(0,0);
-			aimAndFire(target);
-		}
 	}
 	missionComplete();
 }
 
-public void object::baseGuard(object center, float radius)
+public void object::baseGuard(object o, float radius)
 {
 	errmode(0);
 	SatCom com();
+	
+	object target,any;
+	point center,p,m;
+	
+	float dis2C = 30;
 	
 	int enemies[];
 	
@@ -5752,78 +5740,72 @@ public void object::baseGuard(object center, float radius)
 		wait(0.2);
 	}
 	
-	if (center == null)
+	if (o == null)
 	{
 		landAttack();
 		return;
 	}
 	
-	object target, current, o;
-	float dis, disC2T, disB2T, dir, dirC;
-	point m, p;
+	center = o.position;
 	
 	while (true)
 	{
+		checkSelfStatus();
 		
-		target = search(enemies,center.position,0,com.safeAnt);
-		if (target == null)
+		if (o != null) center = o.position;
+		
+		target = search(enemies,center,0,radius);
+		if (target == null || target.position.z < 0.1) target = search(enemies,this.position,0,com.safeAnt);
+		
+		if (target != null)
 		{
-			target = search(enemies,center.position);
-			if (target == null) continue;
-		}
-		disC2T = distance2d(center.position,target.position);
-		disB2T = distance2d(this.position,target.position);
-		if (disC2T < 80 || disB2T < 80)
-		{
-			aimAndFire(target);
-			if (this.category == WingedShooter || this.category == WingedOrgaShooter)
+			if (target.position.z < 0.1)
 			{
-				while (this.altitude > 0)
+				Infor("Target is underwater, wait for it to come on land");
+				continue;
+			}
+			if (distance2d(this.position,target.position) <= com.attackRange + 2)
+			{
+				if (!checkLOS(target))
 				{
-					jet(-0.5);
+					if (!recoverLOS(target)) continue;
+					if (target != null) turn(direction(target.position));
 				}
-				jet(0);
+				aimAndFire(target);
 			}
-			continue;
-		}
-		if (disC2T > com.safeAnt)
-		{
-			checkSelfStatus();
-		}
-		dirC = direction(center.position);
-		if (abs(dirC) < 15)
-		{
-			if (dirC >= 0) // left
+			else
 			{
-				p = leftPoint(this.position,center.position,20);
+				if (target.category == AlienWasp) fly2Wasp(target);
+				else moveTo(target.position);
 			}
-			else // right
-			{
-				p = rightPoint(this.position,center.position,20);
-			}
-			crawl(p);
-			continue;
-		}
-		m = mid(target.position,center.position,radius);
-		dis = distance2d(this.position,m);
-		if (dis > 10)
-		{
-			dir = direction(m);
-			motorPower(dir);
 		}
 		else
 		{
-			motor(0,0);
-			turn(direction(target.position));
-		}
-		o = radar(Any,0,120,1.5,5);
-		if (o != null)
-		{
-			turn(direction(o.position));
-			avoidStuck();
+			target = search(enemies,center,0,1000);
+			
+			if (target != null) p = target.position;
+			else p = this.position;
+			
+			m = mid(p,center,dis2C);
+			m.z = topo(m);
+			if (distance2d(this.position,m) > 5)
+			{
+				moveTo(m);
+			}
+			else
+			{
+				if (this.altitude > 0) jet(-0.3);
+				else jet(0);
+			}
 		}
 	}
+	
 	missionComplete();
+}
+
+public void object::airGuard(object o,float radius)
+{
+	baseGuard(o,radius);
 }
 
 // Hex cube distance between two node indices (number of hex steps)
