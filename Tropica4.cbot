@@ -4,10 +4,10 @@ extern void object::Tropica4()
 	
 	while(radar(Target2)!=null)
 	{
-		fly(Target2);
+		fly2(Target2);
 		jet(0.1);
 		wait(2);
-		fly(TargetBot);
+		fly2(TargetBot);
 		jet(0.5);
 		wait(1);
 	}
@@ -17,13 +17,13 @@ extern void object::Tropica4()
 	takeoff();
 }
 
-public void object::fly(int c)
+public void object::fly2(int c)
 {
 	object o = radar(c);
-	fly(o);
+	fly2(o);
 }
 
-public void object::fly(object o)
+public void object::fly2(object o)
 {
 	float dis, dif,ang;
 	
