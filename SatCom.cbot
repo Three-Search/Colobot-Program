@@ -1,5 +1,5 @@
 /*
-15 December 2026
+18 December 2026
 
 ThreeSearch library program for Colobot Gold Edition. This library program is shared across all missions on the 9 planets, from Earth to Terranova.
 For flying shooter bots, this library program used "ThreeSearch Progressive Caching Pattern" which is a masterpiece of optimization in game AI for pathfinding:
@@ -218,15 +218,20 @@ public class Queue
 	}
 	
 	// Method to acquire the lock
-	synchronized void lock(object bot)
+	synchronized bool tryLock(object bot)
 	{
-		while (lockedBy != null)
+		if (lockedBy != null) return false;
+		lockedBy = bot;
+		return true;
+	}
+	
+	void lock(object bot)
+	{
+		while (!tryLock(bot))
 		{
-			// Wait until the lock is released
 			cacheGrid();
 			wait(0.5);
 		}
-		lockedBy = bot;
 	}
 	
 	// Method to release the lock
@@ -3234,7 +3239,7 @@ public void object::checkEnergyCell()
 		{
 			while (radar(com.ALL_BOTS,180,90,0,12) != null)
 			{
-				Message("Wait for exit path to be cleared");
+				Infor("Wait for exit path to be cleared");
 				cacheGrid();
 				wait(0.5);
 			}
@@ -3817,7 +3822,7 @@ public void object::Builder()
 		
 		com.builderInUsed = false;
 		
-		if (c == BotFactory || c == NuclearPlant)
+		if (found(SpaceShip))
 		{
 			go(space(location(SpaceShip),35,60,10));
 		}
@@ -3826,16 +3831,25 @@ public void object::Builder()
 			go(space(p,20,40,4));
 		}
 		
-		if (distance2d(position,p) < 20)
-		{
+		//if (c == BotFactory || c == NuclearPlant)
+		//{
+		//	go(space(location(SpaceShip),35,60,10));
+		//}
+		//else
+		//{
+		//	go(space(p,20,40,4));
+		//}
+		
+		//if (distance2d(position,p) < 20)
+		//{
 			//turn(direction(p)+180);
 			//move(15);
-		}
+		//}
 		
-		if (distance2d(position,location(SpaceShip)) < 25)
-		{
+		//if (distance2d(position,location(SpaceShip)) < 25)
+		//{
 			//go(space(location(SpaceShip),35,60,10));
-		}
+		//}
 	}
 	go(space(location(SpaceShip),35,60,10));
 	missionComplete();
@@ -3845,6 +3859,8 @@ public void object::Build(int c, point p)
 {
 	SatCom com();
 	point buildPoint;
+	
+	while (com.cachedNodes < 0)	wait(0.2);
 	
 	if (search(Titanium,p,0,1) == null)
 	{
@@ -3874,7 +3890,7 @@ public void object::Build(int c, point p)
 }
 
 public void object::Build(int c)
-{
+{	
 	goGrab(Titanium);
 	moveObjToPlace(Titanium,flatSpace());
 	Build(c,location(Titanium));
