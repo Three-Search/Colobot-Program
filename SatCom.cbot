@@ -2967,20 +2967,14 @@ public void object::repair()
 		peekBot = com.repairQueue.peek(this);
 		if (peekBot == this)
 		{
+			if (this.energyCell == null || this.energyCell.energyLevel == 0)
+			{
+				com.repairQueue.dequeue(this);
+				return;
+			}
 			break;
 		}
-		else if (peekBot.energyCell == null || (peekBot.energyCell != null && peekBot.energyCell.energyLevel == 0))
-		{
-			com.repairQueue.dequeue(this);
-		}
 		
-		if (distance2Enemies(this.position) <= com.safeAnt)
-		{
-			if (category == WingedShooter || category == WingedOrgaShooter)
-			{
-				checkEnemy();
-			}
-		}
 		cacheGrid();
 		wait(0.1);
 	}
@@ -3061,20 +3055,14 @@ public void object::chargeCell()
 		peekBot = com.chargeQueue.peek(this);
 		if (peekBot == this)
 		{
+			if (this.energyCell == null || this.energyCell.energyLevel == 0)
+			{
+				com.chargeQueue.dequeue(this);
+				return;
+			}
 			break;
 		}
-		else if (peekBot.energyCell == null || (peekBot.energyCell != null && peekBot.energyCell.energyLevel == 0))
-		{
-			com.chargeQueue.dequeue(this);
-		}
 		
-		if (distance2Enemies(this.position) <= com.safeAnt)
-		{
-			if (category == WingedShooter || category == WingedOrgaShooter)
-			{
-				checkEnemy();
-			}
-		}
 		cacheGrid();
 		wait(0.1);
 	}
