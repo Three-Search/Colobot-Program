@@ -1654,12 +1654,10 @@ public float object::distance2GraviPlant(point p)
 {
 	SatCom com();
 	
-	if (!com.detectedGraviPlant)
-	{
-		return 999;
-	}
+	if (!com.detectedGraviPlant) return 999;
 	
 	object o = search(GraviPlant,p);
+	if (o == null) return 999;
 	return distance2d(p,o.position);
 }
 
@@ -1667,12 +1665,10 @@ public float object::distance2Quartz(point p)
 {
 	SatCom com();
 	
-	if (!com.detectedQuartz)
-	{
-		return 999;
-	}
+	if (!com.detectedQuartz) return 999;
 	
 	object o = search(com.quartz,p);
+	if (o == null) return 999;
 	return distance2d(p,o.position);
 }
 
@@ -2796,12 +2792,12 @@ public void object::moveObjToObj(int c1,int c2)
 		for (int i = 0; i < sizeof(obj); i++)
 		{
 			o = obj[i];
-			if (o.energyCell == null)
+			if (o != null && o.energyCell == null)
 			{
 				go(o);
 				break;
 			}
-		}  
+		}
 	}
 	else
 	{
@@ -3527,7 +3523,7 @@ public void object::avoidNearestObject(float m)
 
 public point[] object::flatSpacesAroundCenter(point p, float flatmin, float radius, int numPoints)
 {
-	float angleIncrement = 360 / numPoints;
+	float angleIncrement = 360.0 / numPoints;
 	float angle;
 	point pj,p1,p2;
 	int i,j;
@@ -3542,7 +3538,7 @@ public point[] object::flatSpacesAroundCenter(point p, float flatmin, float radi
 		p1.y = p.y + radius * sin(angle);
 		p1.z = topo(p1);
 		
-		pj = flatspace(p1,flatmin,0,10,4);;
+		pj = flatspace(p1,flatmin,0,10,4);
 		
 		if (topo(pj) > 0 && flatground(pj,flatmin) >= flatmin-0.1)
 		{
@@ -3569,7 +3565,7 @@ public point[] object::flatSpacesAroundCenter(point p, float flatmin, float radi
 		p2.y = p.y + (radius + 12) * sin(angle);
 		p2.z = topo(p2);
 		
-		pj = flatspace(p2,flatmin,0,10,4);;
+		pj = flatspace(p2,flatmin,0,10,4);
 		
 		if (topo(pj) > 0 && flatground(pj,flatmin) >= flatmin-0.1)
 		{
@@ -3620,6 +3616,7 @@ public point object::flatSpace()
 public point object::getSpaceOnShip()
 {
 	object sp = radar(SpaceShip);
+	if (sp == null) return;
 	
 	//This basically creates a list of objects that can be on the ship
 	int obj[];
@@ -5396,7 +5393,8 @@ public void object::serviceTowers()
 		wait(0.2);
 	}
 	
-	p = randomFreePoint(powerStation.position,10,30);
+	if (powerStation == null) p = this.position;
+	else p = randomFreePoint(powerStation.position,10,30);
 	goGrab(PowerCell);
 	lowEnergy = false;
 	while (true)
@@ -5547,6 +5545,8 @@ public bool object::recoverLOS(object target)
 		{
 			motorPower(direction(best));
 			checkEnemy();
+			wait(0.05);
+			if (this.temperature > com.temperatureThreshold) return false;
 			if (this.shieldLevel < com.shieldThreshold) return false;
 		}
 		if (target != null && checkLOS(target)) return true;
