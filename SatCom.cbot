@@ -229,8 +229,7 @@ public class Queue
 	{
 		while (!tryLock(bot))
 		{
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 	}
 	
@@ -254,18 +253,19 @@ public class Queue
 	}
 	
 	// Method to add an item to the queue
-	void enqueue(object item)
+	bool enqueue(object item)
 	{
 		lock(item);
 		if ((rear + 1) % length == front)
 		{
 			Debug("Queue is full. Could not add object into queue");
 			unlock();
-			return;
+			return false;
 		}
 		items[rear] = item;
 		rear = (rear + 1) % length;
 		unlock();
+		return true;
 	}
 	
 	// Method to remove an item from the queue
@@ -296,7 +296,7 @@ public class Queue
 	{
 		lock(bot);
 		// Clean up null at the front of the queue before peeking
-		if (front != rear && items[front] == null)
+		while (front != rear && items[front] == null)
 		{
 			front = (front + 1) % length;
 		}
@@ -1731,10 +1731,7 @@ public void object::crawl2p(point p)
 		enemy = radar(com.ants,0,360,0,com.attackRange);
 		if (enemy != null)
 		{
-			if (checkLOS(enemy.position))
-			{
-				checkEnemy();
-			}
+			checkEnemy();
 		}
 		moveTo(p);
 	}
@@ -2430,14 +2427,19 @@ public void object::avoidStuck(float dir)
 	Wait(sec);	
 }
 
+public void object::Wait()
+{
+	checkEnemy();
+	cacheGrid();
+	wait(0.1);
+}
+
 public void object::Wait(int sec)
 {
 	float t = abstime() + sec;
 	while (abstime() < t)
 	{
-		wait(0.05);
-		checkEnemy();
-		cacheGrid();
+		Wait();
 	}
 }
 
@@ -2607,8 +2609,7 @@ public void object::waitForAvailable(int c)
 				Message("Wait for "+ catName(c) +" to be available");
 			}
 			i++;
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 	}
 	else if (c == PowerCell)
@@ -2626,8 +2627,7 @@ public void object::waitForAvailable(int c)
 				Message("Wait for "+ catName(c) +" to be available");
 			}
 			i++;
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 	}
 	else
@@ -2639,8 +2639,7 @@ public void object::waitForAvailable(int c)
 				Message("Wait for "+ catName(c) +" to be available");
 			}
 			i++;
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 	}
 }
@@ -2655,8 +2654,7 @@ public void object::waitForAvailable(int c, point p)
 			Message("Wait for "+ catName(c) +" to be available");
 		}
 		i++;
-		cacheGrid();
-		wait(0.5);
+		Wait();
 	}
 }
 
@@ -2670,8 +2668,7 @@ public void object::waitForAvailable(int c, float d)
 			Message("Wait for "+ catName(c) +" to be available");
 		}
 		i++;
-		cacheGrid();
-		wait(0.5);
+		Wait();
 	}
 }
 
@@ -2685,8 +2682,7 @@ public void object::waitForResearch(int c)
 			Message("Waiting for research to complete...");
 		}
 		i++;
-		cacheGrid();
-		wait(0.5);
+		Wait();
 	}
 }
 
@@ -2942,7 +2938,12 @@ public void object::repair()
 	jet(1);
 	
 	p = this.position;
-	com.repairQueue.enqueue(this);
+	if (!com.repairQueue.enqueue(this))
+	{
+		com.returnMessage = category+": Queue is full. Could not enqueue for repair";
+		com.returnCode = 1;
+		return;
+	}
 	com.returnMessage = category+": Enqueue for repair";
 	
 	if (com.repairQueue.peek(this) != this)
@@ -2962,8 +2963,6 @@ public void object::repair()
 	
 	while (true)
 	{
-		checkEnemy();
-		
 		peekBot = com.repairQueue.peek(this);
 		if (peekBot == this)
 		{
@@ -2975,8 +2974,7 @@ public void object::repair()
 			break;
 		}
 		
-		cacheGrid();
-		wait(0.1);
+		Wait();
 	}
 	
 	if ((category == WingedShooter || category == WingedOrgaShooter) && distance2d(this.position,repairCenter.position) > 100)
@@ -2987,7 +2985,7 @@ public void object::repair()
 	go(RepairCenter);
 	while (this.shieldLevel < 1)
 	{
-		checkEnemy();
+		Wait();
 	}
 	if (this.category != WingedShooter && this.category != WingedOrgaShooter && !found(com.ants))
 	{
@@ -3030,7 +3028,12 @@ public void object::chargeCell()
 	}
 	
 	p = this.position;
-	com.chargeQueue.enqueue(this);
+	if (!com.chargeQueue.enqueue(this))
+	{
+		com.returnMessage = category+": Queue is full. Could not enqueue for charge PowerCell";
+		com.returnCode = 1;
+		return;
+	}
 	com.returnMessage = category+": Enqueue for charge PowerCell";
 	
 	if (com.chargeQueue.peek(this) != this)
@@ -3050,8 +3053,6 @@ public void object::chargeCell()
 	
 	while (true)
 	{
-		checkEnemy();
-		
 		peekBot = com.chargeQueue.peek(this);
 		if (peekBot == this)
 		{
@@ -3063,8 +3064,7 @@ public void object::chargeCell()
 			break;
 		}
 		
-		cacheGrid();
-		wait(0.1);
+		Wait();
 	}
 	
 	if ((category == WingedShooter || category == WingedOrgaShooter) && distance2d(this.position,powerStation.position) > 100)
@@ -3077,17 +3077,14 @@ public void object::chargeCell()
 	{
 		while (this.energyCell.energyLevel < 1)
 		{
-			checkEnemy();
+			Wait();
 		}
 		
-		if (this.load != null)
+		if (this.load != null && this.load.category == PowerCell)
 		{
-			if (this.load.category == PowerCell)
+			while (this.load.energyLevel < 1)
 			{
-				while (this.load.energyLevel < 1)
-				{
-					checkEnemy();
-				}
+				Wait();
 			}
 		}
 	}
@@ -3111,8 +3108,7 @@ public void object::chargeCell()
 			{
 				while (this.energyCell.energyLevel < 1)
 				{
-					cacheGrid();
-					wait(0.1);
+					Wait();
 				}
 			}
 			else
@@ -3130,8 +3126,7 @@ public void object::chargeCell()
 		{
 			while (this.energyCell.energyLevel < 1)
 			{
-				cacheGrid();
-				wait(0.1);
+				Wait();
 			}
 			
 			// Calculate the angle difference
@@ -3217,8 +3212,7 @@ public void object::checkEnergyCell()
 	
 	while (this.energyCell == null)
 	{
-		cacheGrid();
-		wait(0.5);
+		Wait();
 	}
 	
 	if (found(BotFactory))
@@ -3228,8 +3222,7 @@ public void object::checkEnergyCell()
 			while (radar(com.ALL_BOTS,180,90,0,12) != null)
 			{
 				Infor("Wait for exit path to be cleared");
-				cacheGrid();
-				wait(0.5);
+				Wait();
 			}
 			camerafocus(this);
 			move(-7);
@@ -3752,8 +3745,7 @@ public void object::Builder()
 					go(space(location(SpaceShip),35,60,4));
 				}
 			}
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 		
 		shooter = radar(WingedOrgaShooter);
@@ -3785,8 +3777,7 @@ public void object::Builder()
 		
 		while (search(com.ALL_BOTS,p,0,8) != null)
 		{
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 		go(p);
 		if (build(c) != 0) Message("Error could not build "+catName(c));
@@ -3862,8 +3853,7 @@ public void object::Build(int c, point p)
 	
 	while (com.builderInUsed)
 	{
-		cacheGrid();
-		wait(0.5);
+		Wait();
 	}
 	
 	if (!found(com.builderBotCategory))
@@ -4331,7 +4321,6 @@ public point object::sensor(float d, point target)
 			hit = p;
 			break;
 		}
-		cacheGrid();
 	}
 	return hit;
 }
@@ -4677,7 +4666,6 @@ public void object::aimAndFire(object target)
 		// check range, fireTime and LOS before fire, if all conditions are not meet, keep tracking target movements
 		if (range > com.attackRange || fireTime > abstime() || !checkLOS(target))
 		{
-			cacheGrid();
 			continue;
 		}
 		
@@ -5258,7 +5246,7 @@ public void object::landAndRest(point p)
 			jet(-0.8);
 		}
 		restOnSlope();
-		checkEnemy();
+		Wait();
 	}
 	enemies = radarall(com.ants,0,360,0,com.attackRange);
 	if (sizeof(enemies) > 1)
@@ -5274,11 +5262,11 @@ public point object::getRestPoint(point center, float radius)
 	point p,bestPoint,flatSpaces[];
 	float dis,minDis;
 	
-	flatSpaces = flatSpacesAroundCenter(center,1,radius,36);
+	bestPoint = this.position;
 	
+	flatSpaces = flatSpacesAroundCenter(center,1,radius,36);
 	if (sizeof(flatSpaces) == 0)
 	{
-		bestPoint = this.position;
 		return bestPoint;
 	}
 	
@@ -5352,9 +5340,6 @@ public void object::checkSelfStatus(object o)
 			repair();
 		}
 	}
-		
-	restOnSlope();
-	checkEnemy();
 }
 
 public void object::checkSelfStatus(point center, float radius)
@@ -5373,13 +5358,10 @@ public void object::checkSelfStatus(point center, float radius)
 	if (this.shieldLevel < com.shieldThreshold)
 	{
 		aim(0,0);
-		if (com.repairQueue.isEmpty())
+		repair();
+		if (this.energyCell.energyLevel < com.energyThreshold)
 		{
-			repair();
-			if (this.energyCell.energyLevel < com.energyThreshold)
-			{
-				chargeCell();
-			}
+			chargeCell();
 		}
 	}
 	
@@ -5427,8 +5409,7 @@ public void object::serviceTowers()
 		else
 		{
 			checkSelfStatus();
-			cacheGrid();
-			wait(0.5);
+			Wait();
 		}
 		
 		towers = radarall(DefenseTower);
@@ -5448,16 +5429,14 @@ public void object::serviceTowers()
 				go(o);
 				while (distance2Ants(o.position) < com.safeQueen)
 				{
-					cacheGrid();
-					wait(0.1);
+					Wait();
 					if (o.energyCell.energyLevel <= 0.2) break;
 				}
 				switchCell(DefenseTower);
 				lowEnergy = true;
 				break;
 			}
-			cacheGrid();
-			wait(0.1);
+			Wait();
 		}
 		if (lowEnergy) continue;
 		
@@ -5476,8 +5455,7 @@ public void object::serviceTowers()
 				lowEnergy = true;
 				break;
 			}
-			cacheGrid();
-			wait(0.1);
+			Wait();
 		}
 		if (lowEnergy) continue;
 		
@@ -5496,8 +5474,7 @@ public void object::serviceTowers()
 				lowEnergy = true;
 				break;
 			}
-			cacheGrid();
-			wait(0.1);
+			Wait();
 		}
 		if (lowEnergy) continue;		
 	}
@@ -5625,8 +5602,7 @@ public void object::attack()
 			if (abstime() - t > noTargetTime) break;
 			else
 			{
-				cacheGrid();
-				wait(0.01);
+				Wait();
 				continue;
 			}
 		}
@@ -5637,15 +5613,13 @@ public void object::attack()
 		t = abstime();
 		if (targetPos.z < 0.1)
 		{
-			cacheGrid();
-			wait(0.01);
+			Wait();
 			continue;
 		}
 		
 		if (radar(this.category,180,160,2,20) != null && dis2d > attackRange + bufferZone) // slow down to wait for buddy shooter
 		{
-			cacheGrid();
-			wait(0.01);
+			Wait();
 		}
 		
 		i++;
@@ -6222,7 +6196,6 @@ public void object::escapeMountain(point botPoint, point target)
 				jet(0.05);
 			}
 			motorPower(direction(p));
-			cacheGrid();
 			avoidObstacle();
 			
 			enemy = radar(com.ants,0,360,0,com.attackRange);
