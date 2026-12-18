@@ -764,7 +764,6 @@ public class SatCom
 		RADII[504] = 02.25; //Alien Wasp
 		RADII[505] = 00.00; //Alien Worm
 		
-		RADII[600] = 03.00; //A Wreckage wild card! for Recyclables
 		RADII[600] = 02.00; //Wreckage; Wheeled Grabber, Recyclable
 		RADII[601] = 02.00; //Wreckage; Sunken Whelled Grabber, Recyclable
 		RADII[602] = 03.00; //Wreckage; Tracked Shooter, Recyclable
@@ -2750,7 +2749,7 @@ public void object::moveObjToObj(int c1,int c2)
 	com.returnCode = 1;
 	com.returnMessage = category + ": Moving "+catName(c1)+" to "+catName(c2);
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		chargeCell();
 	}
@@ -2869,7 +2868,7 @@ public void object::moveObjToPlace(int c,point p)
 	com.returnCode = 1;
 	com.returnMessage = category + ": Moving "+catName(c)+" to place";
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		chargeCell();
 	}
@@ -3093,7 +3092,7 @@ public void object::chargeCell()
 			for (int i = 0; i < sizeof(cells); i++)
 			{
 				o = cells[i];
-				if (o.energyLevel == 1)
+				if (o != null && o.energyLevel == 1)
 				{
 					cell = o;
 					break;
@@ -3240,7 +3239,7 @@ public void object::loadTitanium(point p)
 		return;
 	}
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		chargeCell();
 	}
@@ -3313,7 +3312,7 @@ public void object::loadTitaniumOre(object o)
 		return;
 	}
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		chargeCell();
 	}
@@ -3369,7 +3368,7 @@ public void object::loadUraniumOre(object o)
 		return;
 	}
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		chargeCell();
 	}
@@ -3616,7 +3615,11 @@ public point object::flatSpace()
 public point object::getSpaceOnShip()
 {
 	object sp = radar(SpaceShip);
-	if (sp == null) return;
+	if (sp == null)
+	{
+		Message("No SpaceShip. Could not get space on SpaceShip");
+		return this.position;
+	}
 	
 	//This basically creates a list of objects that can be on the ship
 	int obj[];
@@ -3723,7 +3726,7 @@ public void object::Builder()
 	
 	for (int i = 0; i < com.maxBuild; i++)
 	{
-		if (energyCell.energyLevel < 0.3)
+		if (this.energyCell != null && this.energyCell.energyLevel < 0.3)
 		{
 			p = position;
 			chargeCell();
@@ -5309,7 +5312,7 @@ public void object::checkSelfStatus(object o)
 	{
 		aim(0,0);
 		repair();
-		if (this.energyCell.energyLevel < com.energyThreshold)
+		if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 		{
 			chargeCell();
 		}
@@ -5327,7 +5330,7 @@ public void object::checkSelfStatus(object o)
 		gotoSafeLZ(o);
 	}
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		jet(1);
 		aim(0,0);
@@ -5356,13 +5359,13 @@ public void object::checkSelfStatus(point center, float radius)
 	{
 		aim(0,0);
 		repair();
-		if (this.energyCell.energyLevel < com.energyThreshold)
+		if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 		{
 			chargeCell();
 		}
 	}
 	
-	if (this.energyCell.energyLevel < com.energyThreshold)
+	if (this.energyCell != null && this.energyCell.energyLevel < com.energyThreshold)
 	{
 		aim(0,0);
 		chargeCell();
@@ -5428,7 +5431,7 @@ public void object::serviceTowers()
 				while (distance2Ants(o.position) < com.safeQueen)
 				{
 					Wait();
-					if (o.energyCell.energyLevel <= 0.2) break;
+					if (o.energyCell != null && o.energyCell.energyLevel <= 0.2) break;
 				}
 				switchCell(DefenseTower);
 				lowEnergy = true;
